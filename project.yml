@@ -1,0 +1,76 @@
+name: ClaudeCost
+options:
+  bundleIdPrefix: sk.bart
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: NO
+
+packages:
+  CostCore:
+    path: CostCore
+
+targets:
+  ClaudeCost:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: CostCore
+      - target: ClaudeCostWidgetExtension
+        embed: true
+        codeSign: true
+    # Appka nie je v sandboxe: číta ~/.claude a zapisuje ~/Library/Application Support/ClaudeCost/
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ClaudeCost
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.developer-tools
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sk.bart.claudecost
+        GENERATE_INFOPLIST_FILE: NO
+
+  ClaudeCostWidgetExtension:
+    type: app-extension
+    platform: macOS
+    sources: [Widget]
+    dependencies:
+      - package: CostCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    entitlements:
+      path: Widget/ClaudeCostWidget.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # Namiesto App Group: widget smie čítať jediný priečinok v domovskom adresári.
+        # Výnimka je povolená mimo Mac App Store a funguje aj s bezplatným Personal Team.
+        com.apple.security.temporary-exception.files.home-relative-path.read-only:
+          - /Library/Application Support/ClaudeCost/
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: ClaudeCost Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sk.bart.claudecost.widget
+        GENERATE_INFOPLIST_FILE: NO
+
+schemes:
+  ClaudeCost:
+    build:
+      targets:
+        ClaudeCost: all
+    run:
+      config: Debug
