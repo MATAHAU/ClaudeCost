@@ -86,7 +86,7 @@ public struct PriceTable: Codable, Sendable {
         return best
     }
 
-    /// Oficiálny cenník Claude API (platform.claude.com/docs/en/about-claude/pricing), stav 1. 12. 2026, USD/MTok.
+    /// Oficiálny cenník Claude API (platform.claude.com/docs/en/about-claude/pricing), stav 28. 12. 2026, USD/MTok.
     public static let builtIn: PriceTable = {
         func p(_ i: Double, _ w5: Double, _ w1: Double, _ r: Double, _ o: Double) -> ModelPrice {
             ModelPrice(input: i, cacheWrite5m: w5, cacheWrite1h: w1, cacheRead: r, output: o)
@@ -94,17 +94,20 @@ public struct PriceTable: Codable, Sendable {
         let fable52 = p(8, 10, 16, 0.20, 40)
         let fable51 = p(10, 12.5, 20, 0.25, 50)
         let fable5 = p(10, 12.5, 20, 1, 50)
+        let opus55 = p(4, 5, 8, 0.20, 20)
         let opus45to5 = p(5, 6.25, 10, 0.50, 25)
         let opusOld = p(15, 18.75, 30, 1.50, 75)
+        let sonnet55 = p(2, 2.5, 4, 0.10, 10)
         let sonnet4x = p(3, 3.75, 6, 0.30, 15)
-        return PriceTable(source: "Claude API cenník, 1. 12. 2026", rules: [
+        return PriceTable(source: "Claude API cenník, 28. 12. 2026", rules: [
             PriceRule(prefix: "claude-fable-5-2", price: fable52, fastMultiplier: 2),
             PriceRule(prefix: "claude-mythos-5-2", price: fable52, fastMultiplier: 2),
             PriceRule(prefix: "claude-fable-5-1", price: fable51),
             PriceRule(prefix: "claude-mythos-5-1", price: fable51),
             PriceRule(prefix: "claude-fable-5", price: fable5),
             PriceRule(prefix: "claude-mythos-5", price: fable5),
-            PriceRule(prefix: "claude-opus-5-5", price: p(4, 5, 8, 0.20, 20), fastMultiplier: 2),
+            PriceRule(prefix: "claude-opus-5-6", price: opus55, fastMultiplier: 2),
+            PriceRule(prefix: "claude-opus-5-5", price: opus55, fastMultiplier: 2),
             PriceRule(prefix: "claude-opus-5", price: opus45to5, fastMultiplier: 2),
             PriceRule(prefix: "claude-opus-4-8", price: opus45to5),
             PriceRule(prefix: "claude-opus-4-7", price: opus45to5),
@@ -112,7 +115,8 @@ public struct PriceTable: Codable, Sendable {
             PriceRule(prefix: "claude-opus-4-5", price: opus45to5),
             PriceRule(prefix: "claude-opus-4-1", price: opusOld),
             PriceRule(prefix: "claude-opus-4", price: opusOld),
-            PriceRule(prefix: "claude-sonnet-5-5", price: p(2, 2.5, 4, 0.10, 10)),
+            PriceRule(prefix: "claude-sonnet-5-6", price: sonnet55),
+            PriceRule(prefix: "claude-sonnet-5-5", price: sonnet55),
             PriceRule(prefix: "claude-sonnet-5", price: p(2, 2.5, 4, 0.20, 10)),
             PriceRule(prefix: "claude-sonnet-4-6", price: sonnet4x),
             PriceRule(prefix: "claude-sonnet-4-5", price: sonnet4x),
@@ -123,11 +127,17 @@ public struct PriceTable: Codable, Sendable {
         ])
     }()
 
-    /// Načíta voliteľný override (pricing.json), inak vráti vstavaný cenník.
-    public static func load(overrideURL: URL?) -> PriceTable {
-        guard let url = overrideURL, let data = try? Data(contentsOf: url),
-              let t = try? JSONDecoder().decode(PriceTable.self, from: data) else { return builtIn }
-        return t
+    /// Poradie: vlastný pricing.json (platí celý), potom stiahnutý cenník doplnený o vstavaný, inak vstavaný.
+    public static func load(overrideURL: URL?, online: PriceTable? = nil) -> PriceTable {
+        if let url = overrideURL, let data = try? Data(contentsOf: url),
+           let t = try? JSONDecoder().decode(PriceTable.self, from: data) { return t }
+        return online.map(builtIn.updated(with:)) ?? builtIn
+    }
+
+    /// Pravidlá z `newer` majú prednosť; modely, ktoré v ňom nie sú (napr. zmizli zo stránky), ostanú.
+    public func updated(with newer: PriceTable) -> PriceTable {
+        let known = Set(newer.rules.map(\.prefix))
+        return PriceTable(source: newer.source, rules: newer.rules + rules.filter { !known.contains($0.prefix) })
     }
 }
 

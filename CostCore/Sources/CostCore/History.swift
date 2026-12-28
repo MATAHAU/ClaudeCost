@@ -73,6 +73,11 @@ public struct History: Codable, Sendable {
         }
     }
 
+    /// Dni, v ktorých bol model bez ceny a `prices` ho už pozná.
+    public func daysToReprice(with prices: PriceTable) -> Set<String> {
+        Set(days.values.filter { $0.summary.unpricedModels.contains { prices.rule(for: $0) != nil } }.map(\.day))
+    }
+
     public func days(inMonth month: String) -> [DayRecord] {
         days.values.filter { $0.day.hasPrefix(month + "-") }.sorted { $0.day > $1.day }
     }

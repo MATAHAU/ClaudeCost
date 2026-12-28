@@ -51,9 +51,14 @@ Logy Claude Code neobsahujú, pod ktorým účtom bola session. Ak v Claude Code
 ## Výpočet
 
 - Deduplikácia: jedna odpoveď = `requestId + message.id` (Claude Code ju zapisuje do viacerých riadkov).
-- Ceny (USD/MTok, stav 1. 12. 2026): input, cache write 5 min / 1 h, cache read, output podľa modelu; Haiku 5.5 s vyššou cenou nad 100k tokenov promptu; fast mode 2× (ak log obsahuje `speed: "fast"`).
-- Neznámy model sa nenaceňuje odhadom – v menu sa ukáže ako „Bez ceny“. Cenník sa dá prepísať súborom
-  `~/Library/Application Support/ClaudeCost/pricing.json` (formát `PriceTable` v `CostCore/Sources/CostCore/Pricing.swift`).
+- Vstavané ceny (USD/MTok, stav 28. 12. 2026): input, cache write 5 min / 1 h, cache read, output podľa modelu; Haiku 5.5 s vyššou cenou nad 100k tokenov promptu; fast mode 2× (ak log obsahuje `speed: "fast"`).
+- Cenník sa sťahuje raz denne (a keď sa objaví model bez ceny) z `platform.claude.com/docs/en/about-claude/pricing.md`,
+  ručne cez Nastavenia → **Cenník → Aktualizovať teraz**. Nový model teda nevyžaduje nový build. Pri výpadku alebo zmene
+  formátu stránky platí posledný stiahnutý cenník, inak vstavaný.
+- Neznámy model sa nenaceňuje odhadom – v menu sa ukáže ako „Bez ceny“. Keď sa jeho cena objaví v cenníku, dotknuté dni sa
+  dopočítajú z logov; ostatné dni sa neprepisujú.
+- Vlastné ceny: `~/Library/Application Support/ClaudeCost/pricing.json` (formát `PriceTable` v
+  `CostCore/Sources/CostCore/Pricing.swift`) má prednosť pred stiahnutým aj vstavaným cenníkom.
 - „Dnes“ = od polnoci miestneho času. Kurz: ECB eurofxref-daily (obnova každých 6 h, inak posledný známy).
 - Obnova: logy každú minútu, limity každých 5 min. Widget sa prekreslí, keď sa suma alebo % zmení.
 

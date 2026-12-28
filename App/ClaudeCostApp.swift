@@ -80,7 +80,7 @@ struct MenuView: View {
                     historyStrip(s, h)
                 }
                 if !s.claudeCode.unpricedModels.isEmpty {
-                    Text("Bez ceny (doplňte pricing.json): \(s.claudeCode.unpricedModels.joined(separator: ", "))")
+                    Text("Bez ceny (Nastavenia → Cenník): \(s.claudeCode.unpricedModels.joined(separator: ", "))")
                         .font(.caption).foregroundStyle(.orange)
                 }
             } else {

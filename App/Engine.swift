@@ -15,6 +15,10 @@ final class Engine: ObservableObject {
     /// Denné súčty – appka si ich drží sama, lebo Claude Code maže logy staršie ako ~30 dní.
     @Published private(set) var history = History()
     @Published private(set) var historyBusy = false
+    /// Cenník stiahnutý z oficiálnej stránky; nil, kým sa prvýkrát nestiahol.
+    @Published private(set) var onlinePrices: OnlinePrices?
+    @Published private(set) var pricesError: String?
+    @Published private(set) var pricesBusy = false
 
     // MARK: Nastavenia (bez tajomstiev)
     @AppStorage("orgUUID") var orgUUID: String = ""
@@ -23,6 +27,8 @@ final class Engine: ObservableObject {
     @AppStorage("excludedPaths") var excludedPaths: String = ""
     /// Ďalšie config priečinky Claude Code (napr. ~/.claude-bart). Jeden na riadok.
     @AppStorage("extraConfigDirs") var extraConfigDirs: String = ""
+    /// Sťahovať cenník automaticky (raz denne a keď sa objaví model bez ceny).
+    @AppStorage("autoPrices") var autoPrices: Bool = true
     @AppStorage("fxCache") private var fxCache: Data = Data()
 
     private let scanQueue = DispatchQueue(label: "sk.bart.claudecost.scan", qos: .utility)
@@ -33,6 +39,7 @@ final class Engine: ObservableObject {
     private var timers: [Timer] = []
     private var lastWidgetPayload: String = ""
     private var liveDay: String = ""
+    private var pricesAttemptedAt: Date?
 
     /// ~/Library/Application Support/ClaudeCost – snapshot.json pre widget aj voliteľný pricing.json
     static var appSupport: URL { Snapshot.sharedDirectory }
@@ -42,6 +49,7 @@ final class Engine: ObservableObject {
         fx = try? JSONDecoder.iso.decode(FXRate.self, from: fxCache)
         snapshot = Snapshot.read(from: Self.sharedDir)
         history = History.read(from: Self.appSupport) ?? History()
+        onlinePrices = OnlinePrices.read(from: Self.appSupport)
         start()
     }
 
@@ -60,18 +68,23 @@ final class Engine: ObservableObject {
             Task { @MainActor in await self?.refreshLimits() }
         }
         let fxT = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refreshFX(force: false) }
+            Task { @MainActor in
+                await self?.refreshFX(force: false)
+                await self?.refreshPrices(force: false)
+            }
         }
         timers = [scanT, limitsT, fxT]
         Task {
             await refreshAll()
             await backfillHistory(rebuild: false)
+            await repriceHistory()
         }
     }
 
     func refreshAll() async {
         await refreshFX(force: false)
         await refreshLimits()
+        await refreshPrices(force: false)
         await refreshClaudeCode()
     }
 
@@ -92,8 +105,63 @@ final class Engine: ObservableObject {
             .filter { !$0.isEmpty }
     }
 
+    private static var customPricesURL: URL { appSupport.appendingPathComponent("pricing.json") }
+    var hasCustomPrices: Bool { FileManager.default.fileExists(atPath: Self.customPricesURL.path) }
+
     private func loadPrices() -> PriceTable {
-        PriceTable.load(overrideURL: Self.appSupport.appendingPathComponent("pricing.json"))
+        PriceTable.load(overrideURL: Self.customPricesURL, online: onlinePrices?.table)
+    }
+
+    // MARK: Cenník
+
+    /// Stiahne cenník z oficiálnej stránky. Pri chybe ostáva posledný platný.
+    func refreshPrices(force: Bool) async {
+        guard !pricesBusy else { return }
+        if !force {
+            guard autoPrices else { return }
+            if let p = onlinePrices, Date().timeIntervalSince(p.fetchedAt) < 24 * 3600,
+               snapshot?.claudeCode.unpricedModels.isEmpty ?? true { return }
+            // najviac raz za hodinu, aj keď model na stránke ešte nie je alebo sťahovanie zlyháva
+            if let t = pricesAttemptedAt, Date().timeIntervalSince(t) < 3600 { return }
+        }
+        pricesBusy = true
+        pricesAttemptedAt = Date()
+        do {
+            let p = try await PricePage.fetch()
+            onlinePrices = p
+            try p.write(to: Self.appSupport)
+            pricesError = nil
+        } catch {
+            pricesError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        pricesBusy = false
+        await refreshClaudeCode()
+        await repriceHistory()
+    }
+
+    /// Doplní cenu dňom, v ktorých bol model bez ceny a cenník ho už pozná. Ostatné dni sa nemenia,
+    /// takže neskoršia zmena cien neprepíše históriu.
+    private func repriceHistory() async {
+        guard !historyBusy else { return }
+        let prices = loadPrices()
+        let today = Fmt.dayString(Date())
+        let days = history.daysToReprice(with: prices).subtracting([today])
+        guard let first = days.min(), let since = Fmt.date(fromDay: first) else { return }
+        historyBusy = true
+        defer { historyBusy = false }
+        let roots = configDirs()
+        let excluded = excludedList()
+        let results: [String: DailySummary] = await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .utility).async {
+                let s = LogScanner(projectRoots: roots, excludedPathPrefixes: excluded)
+                cont.resume(returning: s.scanByDay(since: since, prices: prices))
+            }
+        }
+        for d in days {
+            if let s = results[d] { history.merge(day: d, summary: s, usdPerEUR: nil) }
+        }
+        saveHistory()
+        if let s = snapshot { publish(summary: s.claudeCode, priceSource: s.priceSource) }
     }
 
     func refreshClaudeCode() async {
@@ -122,6 +190,7 @@ final class Engine: ObservableObject {
             saveHistory()
         }
         publish(summary: summary, priceSource: prices.source)
+        if !summary.unpricedModels.isEmpty { Task { await refreshPrices(force: false) } }
     }
 
     // MARK: História

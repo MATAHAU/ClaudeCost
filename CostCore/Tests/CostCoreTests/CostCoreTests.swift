@@ -29,6 +29,17 @@ final class PricingTests: XCTestCase {
         XCTAssertEqual(r.costUSD(u, fast: true), 2 * all, accuracy: 1e-9)
     }
 
+    func testOpus56AndSonnet56Cost() {
+        let u = TokenUsage(input: 1_000_000, output: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000, cacheRead: 1_000_000)
+        let opus = t.rule(for: "claude-opus-5-6[1m]")!
+        XCTAssertEqual(opus.prefix, "claude-opus-5-6")
+        XCTAssertEqual(opus.costUSD(u), 37.20, accuracy: 1e-9)             // 4 + 20 + 5 + 8 + 0.20
+        XCTAssertEqual(opus.costUSD(u, fast: true), 74.40, accuracy: 1e-9)
+        let sonnet = t.rule(for: "claude-sonnet-5-6")!
+        XCTAssertEqual(sonnet.prefix, "claude-sonnet-5-6")
+        XCTAssertEqual(sonnet.costUSD(u), 18.60, accuracy: 1e-9)           // 2 + 10 + 2.5 + 4 + 0.10
+    }
+
     func testHaiku55LongPrompt() {
         let r = t.rule(for: "claude-haiku-5-5")!
         let short = TokenUsage(input: 50_000, output: 1_000_000, cacheRead: 50_000)          // = 100 000, nie nad prahom
@@ -41,6 +52,80 @@ final class PricingTests: XCTestCase {
 
     func testOverrideFallback() {
         XCTAssertEqual(PriceTable.load(overrideURL: URL(fileURLWithPath: "/nonexistent.json")).source, t.source)
+    }
+}
+
+final class PricePageTests: XCTestCase {
+    /// Výrez z platform.claude.com/docs/en/about-claude/pricing.md (28. 12. 2026) + vymyslený Opus 6.
+    static let page = """
+    ## Model pricing
+
+    | Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
+    | :---- | :---- | :---- | :---- | :---- | :---- |
+    | Claude Opus 6 | $6 / MTok | $7.50 / MTok | $12 / MTok | $0.30 / MTok<sup>2</sup> | $30 / MTok |
+    | Claude Mythos 5.2 ([limited availability](https://support.claude.com/articles/14604842)) | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok<sup>1</sup> | $40 / MTok |
+    | Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
+    | Claude Opus 4.1 ([retired, except on Claude Models on Google Cloud (Google managed) and Bedrock](https://platform.claude.com/x)) | $15 / MTok | $18.75 / MTok | $30 / MTok | $1.50 / MTok | $75 / MTok |
+    | Claude Sonnet 5 | $2 / MTok<sup>3</sup> | $2.50 / MTok | $4 / MTok | $0.20 / MTok | $10 / MTok<sup>3</sup> |
+    | Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
+    | Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok | $1 / MTok | $0.05 / MTok | $2.50 / MTok |
+
+    ### Fast mode pricing
+
+    | Model | Input | Output |
+    | ----- | ----- | ----- |
+    | Claude Opus 5.6 | $8 USD / MTok | $40 USD / MTok |
+
+    ### Batch processing
+
+    | Model | Batch input | Batch output |
+    | :---- | :---- | :---- |
+    | Claude Opus 5.6 | $2 / MTok | $10 / MTok |
+    """
+
+    func testParse() throws {
+        let t = try PricePage.parse(Self.page)
+        XCTAssertEqual(t.rules.map(\.prefix), ["claude-opus-6", "claude-mythos-5-2", "claude-opus-5-6", "claude-opus-4-1",
+                                               "claude-sonnet-5", "claude-haiku-5-5"])
+        for prefix in ["claude-opus-5-6", "claude-opus-4-1", "claude-sonnet-5", "claude-haiku-5-5"] {
+            XCTAssertEqual(t.rules.first { $0.prefix == prefix }, PriceTable.builtIn.rules.first { $0.prefix == prefix })
+        }
+        XCTAssertNil(t.rule(for: "claude-opus-6")?.fastMultiplier)
+    }
+
+    func testMergeWithBuiltIn() throws {
+        let t = PriceTable.load(overrideURL: nil, online: try PricePage.parse(Self.page))
+        XCTAssertEqual(t.rule(for: "claude-opus-6")?.price.output, 30)          // nový model bez buildu
+        XCTAssertEqual(t.rule(for: "claude-sonnet-4-6")?.price.output, 15)      // na stránke nie je -> vstavaný
+        XCTAssertEqual(Set(t.rules.map(\.prefix)).count, t.rules.count)
+    }
+
+    func testRejectsUnusableRowsAndPages() throws {
+        // nečitateľná, nezmyselná a podmienená cena sa neprevezmú
+        for bad in ["| Claude Opus 6 | Contact sales | $7.50 / MTok | $12 / MTok | $0.30 / MTok | $30 / MTok |",
+                    "| Claude Opus 6 | $6 / MTok | $7.50 / MTok | $12 / MTok | $30 / MTok | $0.30 / MTok |",
+                    "| Claude Opus 6 (through January 31) | $6 / MTok | $7.50 / MTok | $12 / MTok | $0.30 / MTok | $30 / MTok |"] {
+            let lines = Self.page.components(separatedBy: "\n").map { $0.hasPrefix("| Claude Opus 6 |") ? bad : $0 }
+            XCTAssertNil(try PricePage.parse(lines.joined(separator: "\n")).rule(for: "claude-opus-6"), bad)
+        }
+        XCTAssertThrowsError(try PricePage.parse("<html>nič</html>"))
+        XCTAssertThrowsError(try PricePage.parse(Self.page.replacingOccurrences(of: "Base input tokens", with: "Tokens")))
+    }
+
+    func testStoreRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("prices-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try OnlinePrices(fetchedAt: Date(), table: try PricePage.parse(Self.page)).write(to: dir)
+        XCTAssertEqual(OnlinePrices.read(from: dir)?.table.rules, try PricePage.parse(Self.page).rules)
+    }
+
+    func testDaysToReprice() {
+        var h = History()
+        for (day, model) in [("2026-12-22", "claude-opus-5-6"), ("2026-12-23", "claude-opus-9")] {
+            h.merge(day: day, summary: DailySummary(usd: 0, tokens: TokenUsage(output: 1), requests: 1, byModel: [],
+                                                    unpricedModels: [model]), usdPerEUR: 1.1)
+        }
+        XCTAssertEqual(h.daysToReprice(with: .builtIn), ["2026-12-22"])
     }
 }
 

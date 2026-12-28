@@ -64,9 +64,28 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            Section("Cenník") {
+                Toggle("Aktualizovať automaticky (raz denne)", isOn: $engine.autoPrices)
+                HStack {
+                    Text("Platí: \(engine.snapshot?.priceSource ?? "–")")
+                    Spacer()
+                    Button(engine.pricesBusy ? "Sťahujem…" : "Aktualizovať teraz") { Task { await engine.refreshPrices(force: true) } }
+                        .disabled(engine.pricesBusy)
+                }
+                if let e = engine.pricesError {
+                    Text(e).font(.caption).foregroundStyle(.red)
+                }
+                if engine.hasCustomPrices {
+                    Text("Používa sa váš súbor pricing.json. Stiahnutý cenník sa použije, až keď ho odstránite.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                Text("Ceny sa čítajú z oficiálnej stránky platform.claude.com. Dni, v ktorých bol model bez ceny, sa potom dopočítajú z logov. Vlastné ceny: ~/Library/Application Support/ClaudeCost/pricing.json.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Všeobecné") {
                 Toggle("Spúšťať pri prihlásení", isOn: Binding(get: { engine.launchAtLogin }, set: { engine.launchAtLogin = $0 }))
-                Text("Ceny: \(engine.snapshot?.priceSource ?? "–"). Vlastný cenník: ~/Library/Application Support/ClaudeCost/pricing.json. Eurá = API cena v USD / denný kurz ECB. Pri Team predplatnom to nie je reálna platba, ale hodnota podľa API cenníka.")
+                Text("Eurá = API cena v USD / denný kurz ECB. Pri Team predplatnom to nie je reálna platba, ale hodnota podľa API cenníka.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
