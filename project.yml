@@ -22,7 +22,11 @@ targets:
   ClaudeCost:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - App
+      - path: BrowserExtension
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: CostCore
       - target: ClaudeCostWidgetExtension

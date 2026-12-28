@@ -5,11 +5,12 @@ struct SettingsView: View {
     @EnvironmentObject var engine: Engine
     @State private var keyInput = ""
     @State private var busy = false
+    @State private var bridgeError: String?
 
     var body: some View {
         Form {
             Section("Firemný účet na claude.ai (limity)") {
-                Text("Limity sa čítajú z neoficiálneho endpointu stránky claude.ai/settings/usage. Potrebná je hodnota cookie **sessionKey** z prehliadača, kde ste prihlásený firemným účtom (DevTools → Application → Cookies → claude.ai). Ukladá sa iba do Keychainu. Cookie je ekvivalent prihlásenia – nikomu ju neposielajte.")
+                Text("Limity sa čítajú z neoficiálneho endpointu stránky claude.ai/settings/usage. Appka si uloží iba session cookie, a to do Keychainu.")
                     .font(.caption).foregroundStyle(.secondary)
                 if engine.hasSessionKey {
                     HStack {
@@ -18,15 +19,35 @@ struct SettingsView: View {
                         Button("Odstrániť", role: .destructive) { engine.removeSessionKey() }
                     }
                 }
-                HStack {
-                    SecureField(engine.hasSessionKey ? "Nahradiť novou cookie" : "sessionKey", text: $keyInput)
-                    Button("Uložiť") {
-                        busy = true
-                        let v = keyInput
-                        keyInput = ""
-                        Task { await engine.saveSessionKey(v); busy = false }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Prihlásenie cez Chrome (aj SSO a passkey)").font(.callout.weight(.medium))
+                    Text("1. Pripravte rozšírenie, otvorí sa jeho priečinok vo Finderi.\n2. V Chrome otvorte chrome://extensions, zapnite **Developer mode** a priečinok **BrowserExtension** tam potiahnite.\n3. Prihláste sa do claude.ai firemným účtom a kliknite na rozšírenie ClaudeCost.\nKroky 1 a 2 stačí raz. Keď prihlásenie vyprší, zopakujte krok 3.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Pripraviť rozšírenie") {
+                            do {
+                                try BrowserBridge.prepare()
+                                bridgeError = nil
+                                NSWorkspace.shared.activateFileViewerSelecting([BrowserBridge.extensionDir])
+                            } catch { bridgeError = error.localizedDescription }
+                        }
+                        Button("Otvoriť claude.ai v Chrome") { BrowserBridge.openInChrome(ClaudeAIClient.site) }
                     }
-                    .disabled(keyInput.isEmpty || busy)
+                    if let e = bridgeError { Text(e).font(.caption).foregroundStyle(.red) }
+                }
+                DisclosureGroup("Vložiť cookie ručne") {
+                    Text("Hodnota cookie **sessionKey** z prehliadača: DevTools → Application → Cookies → claude.ai. Je to ekvivalent prihlásenia, nikomu ju neposielajte.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        SecureField("sessionKey", text: $keyInput)
+                        Button("Uložiť") {
+                            busy = true
+                            let v = keyInput
+                            keyInput = ""
+                            Task { await engine.saveSessionKey(v); busy = false }
+                        }
+                        .disabled(keyInput.isEmpty || busy)
+                    }
                 }
                 if !engine.organizations.isEmpty {
                     Picker("Organizácia", selection: Binding(get: { engine.orgUUID }, set: { engine.selectOrg($0) })) {

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ClaudeCost – prihlásenie",
+  "description": "Po kliknutí odovzdá prihlásenie z claude.ai appke ClaudeCost na tomto Macu.",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0gm1taqa1fcwD9tvCfAe7550nUwkTSFtMMJEOPZ578yr50ZZiO2klT2Pw638PtVL/prvBu5CYBOhfD1Y4ntZ4zLSD+GVkty8vMGp67X/DD/n8LJh7mgL3Y9i4ac90dd/6Jo4wAmKDwjDfVHBTj733km5XlD31gjv5yX+IEReojdcG1RaV1UIl3ur6Q1214CX3d8gfyblyADaxAlGRbS39LEHwffoX+9AaqwFqO3Y8+6GcxKbv4iqGygyEsLDXWg+P/uEkoEO3yD1BFMR3jnkBk9OLd2WkLTO2cPgQn6rVFAdpEKitXKLcFzONHkKVAUAnN4PA+rtkSD1BFyqLeXnYQIDAQAB",
+  "permissions": ["cookies", "nativeMessaging"],
+  "host_permissions": ["https://claude.ai/*"],
+  "action": { "default_title": "Odovzdať prihlásenie appke ClaudeCost", "default_popup": "popup.html" }
+}

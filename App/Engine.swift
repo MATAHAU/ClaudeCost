@@ -10,6 +10,8 @@ final class Engine: ObservableObject {
     // MARK: Stav pre UI
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var lastError: String?
+    /// Cookie chýba alebo ju claude.ai odmietlo.
+    @Published private(set) var needsLogin = false
     @Published private(set) var organizations: [ClaudeOrg] = []
     @Published var hasSessionKey: Bool = Keychain.load() != nil
     /// Denné súčty – appka si ich drží sama, lebo Claude Code maže logy staršie ako ~30 dní.
@@ -74,6 +76,16 @@ final class Engine: ObservableObject {
             }
         }
         timers = [scanT, limitsT, fxT]
+        DistributedNotificationCenter.default().addObserver(
+            forName: BrowserBridge.sessionKeyChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                Keychain.invalidateCache()
+                await self?.sessionKeyChanged()
+            }
+        }
+        // po presune alebo aktualizácii appky obnoví cestu a súbory rozšírenia
+        if BrowserBridge.isPrepared { try? BrowserBridge.prepare() }
         Task {
             await refreshAll()
             await backfillHistory(rebuild: false)
@@ -262,6 +274,7 @@ final class Engine: ObservableObject {
             limits = nil
             limitsError = nil
             hasSessionKey = false
+            needsLogin = true
             return
         }
         hasSessionKey = true
@@ -275,7 +288,9 @@ final class Engine: ObservableObject {
             }
             limits = try await client.limits(orgUUID: orgUUID)
             limitsError = nil
+            needsLogin = false
         } catch {
+            needsLogin = (error as? ClaudeAIError) == .unauthorized
             limitsError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         if let s = snapshot { publish(summary: s.claudeCode, priceSource: s.priceSource) }
@@ -286,15 +301,26 @@ final class Engine: ObservableObject {
         if v.hasPrefix("sessionKey=") { v.removeFirst("sessionKey=".count) }
         guard !v.isEmpty else { return }
         Keychain.save(v)
+        await sessionKeyChanged()
+    }
+
+    /// Načíta organizácie a limity s novou cookie. Ak v nej je doteraz vybraná organizácia, ostáva vybraná.
+    private func sessionKeyChanged() async {
         hasSessionKey = true
+        let previous = orgUUID
         orgUUID = ""
         await loadOrganizations()
+        if let o = organizations.first(where: { $0.uuid == previous }) {
+            orgUUID = o.uuid
+            orgName = o.name
+        }
         await refreshLimits()
     }
 
     func removeSessionKey() {
         Keychain.delete()
         hasSessionKey = false
+        needsLogin = true
         orgUUID = ""
         orgName = ""
         organizations = []

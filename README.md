@@ -38,7 +38,10 @@ Alebo cez Xcode: `xcodegen generate && open ClaudeCost.xcodeproj`, v oboch targe
 
 Potom:
 1. V menu bare sa objaví suma. Klik → **Nastavenia…**
-2. Firemný účet: v prehliadači prihlásenom do claude.ai firemným účtom otvorte DevTools → Application → Cookies → `https://claude.ai` → skopírujte hodnotu `sessionKey` a vložte ju do Nastavení. Ukladá sa len do Keychainu. Keď vyprší, widget ukáže chybu – vložte novú.
+2. Firemný účet (funguje aj SSO a passkey, prihlasujete sa v bežnom Chrome): Nastavenia → **Pripraviť rozšírenie**, v Chrome
+   `chrome://extensions` → zapnúť *Developer mode* → potiahnuť tam priečinok `BrowserExtension`. Potom sa prihláste do claude.ai
+   a kliknite na rozšírenie ClaudeCost. Keď prihlásenie vyprší, stačí zopakovať posledný krok. Cookie `sessionKey` sa dá
+   v Nastaveniach vložiť aj ručne.
 3. Zapnite *Spúšťať pri prihlásení*.
 4. Plocha → pravý klik → **Upraviť widgety** → „Claude – dnešná spotreba“ (malý alebo stredný).
 
@@ -69,6 +72,8 @@ CostCore/   Swift package – parser logov, cenník, kurz ECB, klient claude.ai 
 App/        menu bar appka (nesandboxovaná, aby mohla čítať ~/.claude), Keychain, Nastavenia
 Widget/     WidgetKit extension (sandbox; malý, stredný, veľký), číta ~/Library/Application Support/ClaudeCost/snapshot.json
             cez sandbox výnimku home-relative-path.read-only (namiesto App Group)
+BrowserExtension/  rozšírenie pre Chrome: po kliknutí pošle cookie `sessionKey` z claude.ai appke cez native messaging;
+            appka ju overí a uloží do Keychainu. Iné cookies ani stránky nečíta.
 project.yml XcodeGen definícia projektu
 ```
 

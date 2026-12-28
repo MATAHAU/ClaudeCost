@@ -18,6 +18,12 @@ enum Keychain {
         return cache
     }
 
+    /// Cookie zmenil iný proces (rozšírenie v prehliadači), pri ďalšom čítaní sa načíta nanovo.
+    static func invalidateCache() {
+        cache = nil
+        loaded = false
+    }
+
     private static func readFromKeychain() -> String? {
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

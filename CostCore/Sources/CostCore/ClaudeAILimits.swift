@@ -35,9 +35,9 @@ public enum ClaudeAIError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notConfigured: return "Chýba session cookie (Nastavenia)."
-        case .unauthorized: return "Session cookie vypršala – vložte novú v Nastaveniach."
-        case .blocked(let c): return "claude.ai požiadavku zablokovalo (HTTP \(c)). Skúste neskôr alebo obnovte cookie."
+        case .notConfigured: return "Chýba prihlásenie do claude.ai."
+        case .unauthorized: return "Prihlásenie do claude.ai vypršalo – prihláste sa znova."
+        case .blocked(let c): return "claude.ai požiadavku zablokovalo (HTTP \(c)). Skúste neskôr alebo sa prihláste znova."
         case .http(let c): return "claude.ai vrátilo HTTP \(c)."
         case .badResponse: return "Neočakávaný formát odpovede z claude.ai (endpoint sa mohol zmeniť)."
         }
@@ -45,6 +45,7 @@ public enum ClaudeAIError: Error, LocalizedError, Equatable {
 }
 
 public struct ClaudeAIClient {
+    public static let site = URL(string: "https://claude.ai/")!
     public static let base = URL(string: "https://claude.ai/api/")!
     let sessionKey: String
     let session: URLSession

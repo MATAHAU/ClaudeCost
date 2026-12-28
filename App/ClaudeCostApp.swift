@@ -3,6 +3,14 @@ import AppKit
 import CostCore
 
 @main
+enum EntryPoint {
+    @MainActor static func main() {
+        // Chrome spúšťa tú istú binárku ako pomocný proces pre rozšírenie, vtedy sa appka neotvára
+        if BrowserBridge.isHostLaunch(CommandLine.arguments) { BrowserBridge.runHost(CommandLine.arguments) }
+        ClaudeCostApp.main()
+    }
+}
+
 struct ClaudeCostApp: App {
     @StateObject private var engine = Engine()
 
@@ -158,8 +166,16 @@ struct MenuView: View {
             if let e = s.limitsError {
                 Text(e).font(.caption).foregroundStyle(.orange)
             } else if s.limits == nil {
-                Text(engine.hasSessionKey ? "Načítavam…" : "Nenastavené – vložte session cookie v Nastaveniach.")
+                Text(engine.hasSessionKey ? "Načítavam…" : "Nenastavené – prihláste sa do claude.ai.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            if engine.needsLogin {
+                if BrowserBridge.isPrepared {
+                    Button("Otvoriť claude.ai v Chrome") { BrowserBridge.openInChrome(ClaudeAIClient.site) }
+                    Text("Po prihlásení kliknite v Chrome na rozšírenie ClaudeCost.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button("Nastaviť prihlásenie…") { AuxWindow.settings.show(SettingsView().environmentObject(engine)) }
+                }
             }
         }
     }

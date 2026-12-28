@@ -244,6 +244,24 @@ final class ParsingTests: XCTestCase {
         XCTAssertThrowsError(try ClaudeAIClient.parseLimits(Data("{}".utf8)))
     }
 
+    func testNativeMessaging() throws {
+        let json = Data(#"{"sessionKey":"sk-ant-sid01-abc_DEF"}"#.utf8)
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: NativeMessaging.frame(json))
+        try pipe.fileHandleForWriting.close()
+        XCTAssertEqual(NativeMessaging.frame(json).prefix(4), Data([UInt8(json.count), 0, 0, 0]))
+        XCTAssertEqual(NativeMessaging.readMessage(from: pipe.fileHandleForReading), json)
+        XCTAssertNil(NativeMessaging.readMessage(from: pipe.fileHandleForReading)) // koniec vstupu
+        XCTAssertEqual(NativeMessaging.sessionKey(fromMessage: json), "sk-ant-sid01-abc_DEF")
+        for bad in [#"{"sessionKey":""}"#, #"{"sessionKey":"a; b=c"}"#, #"{"sessionKey":"a\r\nX: y"}"#, #"{"sessionKey":1}"#, "[]", "x"] {
+            XCTAssertNil(NativeMessaging.sessionKey(fromMessage: Data(bad.utf8)), bad)
+        }
+        let big = Pipe()
+        try big.fileHandleForWriting.write(contentsOf: Data([0xFF, 0xFF, 0xFF, 0x7F]))
+        try big.fileHandleForWriting.close()
+        XCTAssertNil(NativeMessaging.readMessage(from: big.fileHandleForReading))
+    }
+
     func testOrgs() throws {
         let json = #"[{"uuid":"a-1","name":"bart.sk","capabilities":["chat","raven"]},{"name":"x"}]"#
         let o = try ClaudeAIClient.parseOrganizations(Data(json.utf8))
